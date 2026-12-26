@@ -367,6 +367,14 @@
         "@type": "Answer",
         "text": "Mr Chip Fix accepts cash, debit, CashApp, and Venmo. The first chip is $65, each additional chip is $35, and cracks are $90 up to 6 inches plus $10 per inch up to 10 inches."
       }
+    },
+    {
+      "@type": "Question",
+      "name": "Do you have any discounts or promo codes?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes — mention the code from wherever you found us (Facebook, KSL, Nextdoor, Google, Yelp, or Bing) for $5 off your repair."
+      }
     }
   ]
 }
@@ -490,6 +498,16 @@
   .est-total .t-value{font-family:"Barlow Condensed",sans-serif;font-size:48px;line-height:1.05}
   .est-break{grid-column:1/-1;color:#B9C8CF;font-size:15.5px;margin:0}
   .est-break strong{color:var(--ink)}
+  .promo-row{margin-top:18px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+  .promo-row label{font-weight:600;font-size:15px;color:var(--ink)}
+  .promo-row label span{color:#B9C8CF;font-weight:500}
+  .promo-row input{flex:1 1 180px;max-width:260px;min-height:48px;background:#fff;color:#0E1B24;border:1px solid var(--line);border-radius:10px;padding:11px 14px;font:inherit;font-weight:600;text-transform:uppercase}
+  .promo-row input::placeholder{color:#5A6D78;font-weight:500;text-transform:none}
+  .promo-note{flex-basis:100%;margin:0;font-size:15px;color:#B9C8CF}
+  .promo-note:empty{display:none}
+  .promo-note.ok{color:var(--teal);font-weight:600}
+  .promo-note.bad{color:#FFB4A8}
+  .estimator .source-line{margin:14px 0 0;font-size:15.5px}
 
   /* Steps / fix list */
   .cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
@@ -658,6 +676,12 @@
         </div>
         <p class="est-break" id="estBreak">1 chip × $65 = <strong>$65</strong></p>
       </div>
+      <div class="promo-row">
+        <label for="promoCode">Promo code <span>— $5 off</span></label>
+        <input type="text" id="promoCode" placeholder="e.g. FACEBOOK" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="promoNote" />
+        <p class="promo-note" id="promoNote" aria-live="polite"></p>
+      </div>
+      <p class="source-line">Found us somewhere? Mention where for $5 off.</p>
       <div class="est-actions" id="estActions">
         <a class="btn btn-book" href="https://calendar.google.com/calendar/u/0/appointments/schedules/AcZssZ2Y6lHrQUuNdx3BXetTTh0k0-eVl2PJgonwvQ7WSodCN-dj76V5xORTjPjwkbTXHwYHe0d-Ulnp" target="_blank" rel="noopener">📅 Schedule an appointment</a>
         <a class="btn btn-call" href="tel:+13852804020">📞 Call (385) 280-4020</a>
@@ -771,6 +795,10 @@
         <summary>What happens if I don't fix a rock chip?</summary>
         <p><strong>It spreads.</strong> Temperature swings, road bumps, and defrosters all stress the break. What starts as a $65 repair commonly turns into a crack across the windshield that needs a full replacement — fix it while it's still small.</p>
       </details>
+      <details>
+        <summary>Do you have any discounts or promo codes?</summary>
+        <p><strong>Yes — mention the code from wherever you found us</strong> (Facebook, KSL, Nextdoor, Google, Yelp, or Bing) for <strong>$5 off</strong> your repair.</p>
+      </details>
     </div>
   </section>
 
@@ -811,8 +839,46 @@
   var estTotal = document.getElementById('estTotal');
   var estBreak = document.getElementById('estBreak');
   var estActions = document.getElementById('estActions');
+  var promoInput = document.getElementById('promoCode');
+  var promoNote = document.getElementById('promoNote');
+
+  // Source tracking: one $5-off promo code per channel customers find us on.
+  // Ads/listings link here with ?src=facebook (etc.); that auto-applies the
+  // matching code, and the code rides along in the prefilled text message so
+  // we know where the job came from. No analytics, no cookies — the source
+  // is kept only in sessionStorage for this visit.
+  var PROMO_CODES = ['FACEBOOK', 'KSL', 'NEXTDOOR', 'GOOGLE', 'YELP', 'BING'];
+  var appliedPromo = '';
 
   function money(n){ return '$' + n; }
+
+  function normalizeCode(value){
+    return String(value || '').trim().toUpperCase();
+  }
+  function isValidCode(code){
+    return PROMO_CODES.indexOf(code) !== -1;
+  }
+  function storeSource(code){
+    try {
+      if (code) window.sessionStorage.setItem('mcf-src', code);
+      else window.sessionStorage.removeItem('mcf-src');
+    } catch (e) { /* storage unavailable — tracking still works this page */ }
+  }
+  function readStoredSource(){
+    try { return normalizeCode(window.sessionStorage.getItem('mcf-src')); }
+    catch (e) { return ''; }
+  }
+  // Carry the source into every text-us link as a prefilled message.
+  // (The Google Calendar booking link takes no prefill params, so it and
+  // the call link stay as they are.)
+  function updateSmsLinks(){
+    var body = appliedPromo
+      ? 'Hi, I need a rock chip repair. Promo: ' + appliedPromo
+      : 'Hi, I need a rock chip repair.';
+    document.querySelectorAll('a[href^="sms:"]').forEach(function(a){
+      a.setAttribute('href', 'sms:+13852804020?&body=' + encodeURIComponent(body));
+    });
+  }
 
   function render(){
     var crackLen = parseInt(crackRange.value, 10);
@@ -821,12 +887,14 @@
     if (crackLen > 0) {
       crackCost = crackLen <= 6 ? 90 : 90 + (crackLen - 6) * 10;
     }
-    var total = chipCost + crackCost;
+    var subtotal = chipCost + crackCost;
+    var discount = appliedPromo && subtotal > 0 ? Math.min(5, subtotal) : 0;
+    var total = Math.max(0, subtotal - discount);
 
     chipOut.textContent = chips;
     crackVal.textContent = crackLen === 0 ? 'No crack' : crackLen + ' inches';
-    estTotal.textContent = total === 0 ? '—' : money(total);
-    estActions.hidden = total === 0;
+    estTotal.textContent = subtotal === 0 ? '—' : money(total);
+    estActions.hidden = subtotal === 0;
 
     var parts = [];
     if (chips === 1) parts.push('1 chip × $65 = <strong>$65</strong>');
@@ -835,9 +903,10 @@
       if (crackLen <= 6) parts.push('Crack up to 6″: <strong>$90</strong>');
       else parts.push('Crack ' + crackLen + '″: $90 + ' + (crackLen - 6) + ' × $10 = <strong>' + money(crackCost) + '</strong>');
     }
+    if (discount > 0) parts.push('Promo ' + appliedPromo + ': <strong>−' + money(discount) + '</strong>');
     if (parts.length === 0) {
       estBreak.innerHTML = 'Add a chip or crack to see your price.';
-    } else if (parts.length === 1) {
+    } else if (parts.length === 1 && discount === 0) {
       estBreak.innerHTML = parts[0] + ' — that\'s your total, at your car, anywhere in the Salt Lake Valley.';
     } else {
       estBreak.innerHTML = parts.join(' · ') + ' · Total <strong>' + money(total) + '</strong>';
@@ -851,7 +920,57 @@
     if (chips < 6) { chips++; render(); }
   });
   crackRange.addEventListener('input', render);
-  render();
+
+  function setPromoNote(text, kind){
+    promoNote.textContent = text;
+    promoNote.className = 'promo-note' + (kind ? ' ' + kind : '');
+  }
+  function applyPromo(code, fromSource){
+    appliedPromo = isValidCode(code) ? code : '';
+    if (appliedPromo) {
+      promoInput.value = appliedPromo;
+      storeSource(appliedPromo);
+      setPromoNote('Promo ' + appliedPromo + ' applied: −$5' + (fromSource ? ' — thanks for finding us there!' : ''), 'ok');
+    }
+    updateSmsLinks();
+    render();
+  }
+  promoInput.addEventListener('input', function(){
+    var code = normalizeCode(promoInput.value);
+    if (!code) {
+      appliedPromo = '';
+      storeSource('');
+      setPromoNote('', '');
+      updateSmsLinks();
+      render();
+    } else if (isValidCode(code)) {
+      applyPromo(code, false);
+    } else {
+      // No discount for a wrong code; hold the note while they're still
+      // typing the start of a real one (e.g. "FACE…").
+      appliedPromo = '';
+      storeSource('');
+      var stillTyping = PROMO_CODES.some(function(c){ return c.indexOf(code) === 0; });
+      setPromoNote(stillTyping ? '' : 'That code doesn\'t look right — check it and try again.', stillTyping ? '' : 'bad');
+      updateSmsLinks();
+      render();
+    }
+  });
+  promoInput.addEventListener('blur', function(){
+    var code = normalizeCode(promoInput.value);
+    if (code && !isValidCode(code)) {
+      setPromoNote('That code doesn\'t look right — check it and try again.', 'bad');
+    }
+  });
+
+  // A ?src= tag on the link (e.g. fixinchipsslc.com/?src=facebook) counts as
+  // that channel's promo code; otherwise fall back to the source stored
+  // earlier this visit.
+  var srcParam = '';
+  try { srcParam = normalizeCode(new URLSearchParams(window.location.search).get('src')); } catch (e) {}
+  if (isValidCode(srcParam)) applyPromo(srcParam, true);
+  else if (isValidCode(readStoredSource())) applyPromo(readStoredSource(), true);
+  else { updateSmsLinks(); render(); }
 
   // Hamburger menu: toggle the panel, and close it once a link is tapped.
   var menuBtn = document.getElementById('menuBtn');
